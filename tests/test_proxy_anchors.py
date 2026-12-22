@@ -217,9 +217,10 @@ class TestRecursiveWalkBudget:
         # each via pathlib itself before a recursive domain is ever
         # reached — irrelevant to what this test guards, so the bound
         # allows generous headroom for that constant, tree-size-independent
-        # overhead while still proving the walk never approaches the
-        # tree's real size (5001 directories).
-        assert calls["count"] <= _MAX_DIRS_SCANNED + 50
+        # overhead (0 to 64 calls depending on the Python version's pathlib,
+        # 3.12 being the highest) while still proving the walk never
+        # approaches the tree's real size (5001 directories).
+        assert calls["count"] <= _MAX_DIRS_SCANNED + 100
 
     def test_recursive_candidates_are_walked_once_per_call_not_per_glob(self, tmp_path, monkeypatch) -> None:
         # container.build + build.task together declare 14 recursive

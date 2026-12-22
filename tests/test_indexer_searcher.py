@@ -4713,6 +4713,10 @@ class TestDualVectorPoolEntryEvidenceGate:
             make_py(tmp_path, f"decoy_{i}.py", decoy_body)
 
         indexer.index_workspace()
+        # Purpose vectors land on a background thread; searching before they
+        # do measures the body-only ranking under both settings.
+        from tests.conftest import wait_for_deferred_purpose_pass
+        wait_for_deferred_purpose_pass(indexer)
 
     def test_documented_symbol_enters_pool_under_dual_vector_not_body_only(
         self, indexer, tmp_path, monkeypatch,

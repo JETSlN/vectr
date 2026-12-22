@@ -20,7 +20,24 @@ description = "Semantic codebase search + persistent working memory for AI code 
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Swapnanil Saha", email = "swapnanilsaha26@gmail.com" }]
-requires-python = ">=3.14"
+requires-python = ">=3.11"
+keywords = [
+    "mcp", "mcp-server", "agent-memory", "coding-agent", "semantic-search",
+    "code-search", "context-engineering", "claude-code", "codex", "local-first",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development",
+]
 dependencies = [
     "fastapi==0.136.3",
     "uvicorn==0.47.0",

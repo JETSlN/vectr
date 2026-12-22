@@ -1,5 +1,61 @@
 # Changelog
 
+## 1.12.1 - unreleased
+
+Three fixes to paths that failed while reporting success, and support for
+Python 3.11 to 3.13.
+
+### Working memory
+
+- Session-start memory is bounded in characters, so it reaches the model. A
+  hook client limits characters, not tokens, and replaces an oversized hook
+  output with a short preview while the hook itself reports success. On a
+  workspace with a large note store the session-start payload was about 32,000
+  characters against a 10,000 limit: 39 of 39 substantive deliveries measured
+  on one workspace reached the model as a 2,000-character preview. A hook delivery is now
+  packed into `hooks.session_start_max_chars` (default 6,000 UTF-16 units).
+  Notes that do not fit are left out in priority order and counted in one last
+  line, `N more notes not shown. Call vectr_recall(boot=true) for the full
+  set.`, and stay eligible for later deliveries in the session.
+- Per-turn deliveries resume on those workspaces. The oversized payload also
+  spent the whole per-session token budget, so later file-anchored and
+  prompt-time deliveries had nothing left to spend.
+- Storing a `directive` that takes the stored set past the session-start budget
+  returns a one-line warning on REST, MCP and the CLI.
+- `vectr forget --all` and `vectr_forget(all=true)` back up the store first, to
+  `<db_dir>/backups/`. A backup that cannot be written is logged and does not
+  block the delete.
+
+### Search
+
+- `vectr_search` no longer returns HTTP 500 when a candidate chunk has no
+  stored text. This failed every search on any workspace whose purpose-vector
+  collection was populated.
+
+### Install
+
+- Python 3.11, 3.12 and 3.13 are supported alongside 3.14, and CI runs all
+  four. On Apple silicon Macs, 3.14 needs a compiler for one dependency that
+  publishes no 3.14 wheel; 3.11 to 3.13 install from wheels alone.
+- The Docker image bakes the reranker the server is configured to use. It was
+  baking the previous one, so the first search downloaded about 600 MB.
+
+### Documentation
+
+- README: the first-run download is about 900 MB (embedding model about 300 MB,
+  reranker about 600 MB), not 290 MB, which counted the embedding model only.
+- README: the grep latency comparison now states its scope. The previous 28 ms
+  figure did not reproduce; the same patterns take a median 112 ms over the 611
+  files the index covers.
+- README: the benchmark cost row is removed. Per-session cost results did not
+  hold across a model change and are being re-measured.
+- README: `vectr_supersede` takes `superseded_by`, not `successor_note_id`.
+- Erratum for 1.12.0: wiring the templated-body guard into the docstring key
+  broke the regression stand-in for the uv witness, not the witness. On the
+  real pair the guard does not fire.
+- Erratum for 1.7.0: a proxy-delivered note that "retires" enters a cooldown.
+  It is not removed.
+
 ## 1.12.0 - 2026-09-03
 
 Memory gains an inbound path: `vectr memory import` reads existing on-disk

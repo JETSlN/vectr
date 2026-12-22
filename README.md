@@ -6,149 +6,63 @@
 
 # Vectr
 
-> **Delivery, not storage.** A local daemon that gives an AI code editor semantic search over your codebase, plus working memory that shows up on its own when it is relevant.
+> **My agent had the answer in memory. It checked 0 times in 114 turns.**
 
-[![CI](https://github.com/swapnanil/vectr/actions/workflows/ci.yml/badge.svg)](https://github.com/swapnanil/vectr/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-blue.svg)](https://www.python.org/downloads/)
-[![Version 1.12.0](https://img.shields.io/badge/version-1.12.0-blue.svg)](CHANGELOG.md)
-[![MCP: 23 tools](https://img.shields.io/badge/MCP-23%20tools-blue.svg)](#23-mcp-tools)
+So Vectr doesn't wait to be asked. It is a local daemon that stores what your coding agent learns and puts the right note in front of it at the moment it applies: at session start, on your prompt, or as it opens the file the note is about. It also gives the agent semantic search over your codebase.
 
-Version 1.12.0 · Last updated 2026-09-03 · [CHANGELOG](CHANGELOG.md)
-
-## In 30 seconds
-
-Your AI code editor pays for the same knowledge twice. It re-reads files it read yesterday, re-greps symbols it already found, and loses the exact signature it discovered at turn 5 the moment the conversation is compacted. Vectr is one local process that removes both halves of that bill:
-
-- **Retrieval that understands code.** AST-aware chunks, a symbol and call graph, and hybrid semantic plus BM25 ranking. Describe a behaviour and get the whole function back, in one call instead of a grep loop and three blind file reads.
-- **Working memory that gets delivered.** Save a finding once. It comes back verbatim in under 50ms, and on editors that expose session hooks it arrives automatically at the moment it applies, without the agent choosing to ask for it.
-- **Local, keyless, zero config.** One `pip install`, one `vectr start`. The embedding model runs on your machine. Nothing is transmitted anywhere, and there is no API key.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/swapnanil/vectr/main/assets/demo.gif" alt="A note saved in one session is delivered to a new session when the agent opens the file it is about" width="820">
+  <br><sub>Condensed from real sessions. <a href="https://github.com/swapnanil/vectr/tree/main/benchmarks/readme_demo">How it was recorded, and every result</a>.</sub>
+</p>
 
 ```bash
-pip install vectr && cd /path/to/your/project && vectr start
+uv tool install vectr     # or: pipx install vectr
+cd /path/to/your/project
+vectr start               # start the daemon, connect your editor
+vectr init --hooks        # turn on automatic delivery
 ```
 
-That is the whole setup. Vectr writes the MCP config for your editor, then indexes in the background.
+No API key, no account, no LLM calls. Your code and notes stay on your machine.
+
+[![CI](https://github.com/swapnanil/vectr/actions/workflows/ci.yml/badge.svg)](https://github.com/swapnanil/vectr/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/vectr.svg)](https://pypi.org/project/vectr/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Paper](https://img.shields.io/badge/arXiv-2607.20972-b31b1b.svg)](https://arxiv.org/abs/2607.20972)
 
 ---
 
-## How vectr differs from other AI agent memory tools
+## Why delivery, not storage
 
-There is a healthy category of general-purpose memory layers for AI agents, and the good ones solve a real problem well. Vectr is most often compared to them, so here is the difference stated plainly. The left column describes the design these tools tend to share, not any one product; individual tools vary, so check the one you are considering.
+Most memory tools give the agent a `search()` call and hope it uses it. We measured that. With a store already holding knowledge relevant to the task, the agent made **0 memory calls across 114 turns**.
 
-| | A typical memory layer | Vectr |
-|---|---|---|
-| **How memory reaches the model** | The agent or developer calls an explicit store-and-retrieve API, `add()` and `search()` or the equivalent. Memory arrives only when something decides to ask for it. | Every note carries trigger conditions over `{path, symbol, semantic, event, temporal}`. On editors with session hooks the harness evaluates them deterministically and injects the match. The agent never has to remember to ask. |
-| **Domain** | Generic conversational memory, aimed broadly at assistants and applications rather than at source code. Notes are strings about a user or a session. | Code native. A symbol graph, AST chunking, semantic code search, and working memory fused in one daemon, so a note can be anchored to a real symbol or path rather than a string. |
-| **Inference** | Commonly runs note extraction through an LLM and embeds through a provider API, so an API key and a provider account are part of the setup. | Zero internal LLM calls, by design. A local embedding model, no provider account, no API key. |
-| **Deployment** | Usually a library or a self-hosted server, frequently with a managed cloud tier alongside it. | One local daemon bound to `127.0.0.1`, one per workspace. Team mode is available and opt in. |
+Vectr moves the decision out of the model. Each note carries conditions: a file, a symbol, a command, a moment in the session, or similarity to your prompt. On editors with session hooks, those are checked deterministically and the matching note is injected.
 
-**Why the first row is the one that matters.** Storage is not the bottleneck. Retrieval that an agent must volunteer to call is, because it largely does not call it. In our controlled evaluation the agent performed **0 memory operations across 114 turns** even when the store was pre-seeded with knowledge directly relevant to its task. Deterministic injection delivered in every injection-equipped run, with zero false-alarm fires across the audit-logged trigger evaluations. Under repeated compaction, ten facts held only in the conversation were absent from 106 of 108 forced compactions, while the same ten facts injected from a harness-owned store arrived intact across 138 of 138 compact-resumes.
+| What we tested | Result |
+|---|---|
+| Agent asked to volunteer memory calls, store pre-seeded | 0 calls in 114 turns |
+| Ten facts kept only in the conversation, then forced compaction | Lost in 106 of 108 compactions |
+| The same ten facts delivered from Vectr's store | Intact in 138 of 138 |
 
-Full method and results: [Delivery, Not Storage: Cue-Anchored Working Memory as a Harness Property for Coding Agents](https://arxiv.org/abs/2607.20972) (arXiv:2607.20972).
+Method, limits and full results: [Delivery, Not Storage: Cue-Anchored Working Memory as a Harness Property for Coding Agents](https://arxiv.org/abs/2607.20972).
 
----
+## What you get
 
-## What it costs and what it saves
-
-**Measured, not hypothetical.** Recalling 3 stored notes with `vectr_recall` costs 360 tokens in one tool call. Re-deriving the same three facts with grep plus Read costs about 2,060 tokens across six tool calls on the same 182-file Python repo. That is roughly **5.7x fewer tokens and 6x fewer tool calls**, in under 50ms (chars/4 tokenization, full breakdown in [Measured costs, honestly](#measured-costs-honestly)).
-
-Notes are persisted to disk, not held in the conversation, so they survive `/compact` and a fresh session equally. The session boundary does not matter: saving at turn 5 and recalling at turn 15 is the same mechanism as recalling three days later.
-
-**Where it pays off:** unfamiliar or large codebases, work you resume, and long sessions with many turns.
-**Where it does not:** a one-off grep on code you already know cold. Reach for grep instead, and see [When vectr can hurt](#when-vectr-can-hurt).
-
----
-
-## Benchmarks
-
-Public results live in [`benchmarks/`](https://github.com/swapnanil/vectr/tree/main/benchmarks). The corpora below are witnesses chosen because they are large and unfamiliar to the model, nothing more.
-
-A six-task sprint on a large unfamiliar C codebase simulates a week of feature work. One research session stores findings with `vectr_remember`. Six isolated implementation sessions each open cold and call `vectr_recall`.
-
-**Implementation sessions only, 6 tasks combined:**
-
-| Metric | Vanilla | Vectr | Delta |
-|---|---|---|---|
-| Cost | $2.50 | $1.97 | **-21%** |
-| Wall time | 17.6 min | 13.5 min | **-24%** |
-| Turns | 123 | 94 | **-24%** |
-| Read + Bash calls | 102 | 62 | **-39%** |
-
-**Per-task re-discovery (Read and Bash calls before the first write):**
-
-| Task | Vanilla | Vectr | Delta |
-|---|---|---|---|
-| `debug_gc_finalizer` | 16 | 6 | -62% |
-| `feature_dict_pop_last` | 13 | 3 | -77% |
-| `cross_session_set_cartesian` | 23 | 9 | -61% |
-| `debug_descriptor_priority` | 6 | 6 | 0% |
-| `cross_session_bytes_find_all` | 13 | 2 | -85% |
-| `cross_session_list_rotate` | 21 | 16 | -24% |
-
-The 0% row is real and kept on purpose: that task was one the model could already navigate from training knowledge alone.
-
-**Research versus implementation, stated honestly.** The research phase is paid once and costs *more* with vectr (+94%), because storing rich code stubs and signatures produces output tokens. The implementation phases repeat every task and cost less, because recall replaces re-discovery. The overhead breaks even after roughly 8 tasks of note reuse.
-
-| Phase | Vanilla | Vectr | Why |
-|---|---|---|---|
-| Research (1 session, paid once) | $1.36 | $2.63 | Storing notes costs output tokens |
-| Impl (6 sessions, repeating) | $2.50 | $1.97 | Notes replace re-discovery |
-| Total sprint | $3.86 | $4.60 | Inverts to a net gain after about 8 tasks |
-
-An earlier run on a 5,856-file Java corpus measured **-58% implementation cost, -72% implementation tool calls, and -39% wall time.**
-
----
-
-## Measured costs, honestly
-
-Per-call token cost (median, 182-file Python repo, chars/4 tokenization):
-
-| Tool | Median tokens | Range |
-|---|---:|---|
-| `vectr_search` | ~2,320 | 1,437 to 3,091 (n=8) |
-| `vectr_locate` | ~192 | |
-| `vectr_trace` | ~720 | |
-| `vectr_recall` (index tier) | ~180 | |
-
-The trade-off, stated plainly: for a single pointed lookup on a small, already-familiar repo, grep is cheaper. Vectr's median cost across 5 single-fact tasks was **60% more tokens**, and it is slower too, since a `vectr_search` round trip takes 1.7 to 3.6 seconds against about 28ms for grep. Vectr does not win on per-call cost. It wins on tool-call count (one round trip instead of several), on answer completeness (a whole symbol back, not a partial file read), and on everything in working memory, where the 5.7x recall refund compounds with every task you resume.
-
-Fine print: the automatic eviction and reminder banners riding along on tool responses cost tokens too. An always-on re-fetch footer runs about 27 tokens, a light nudge about 89 tokens, and the escalated action-required banner (which fires only after both the chunk and token thresholds are crossed without a save) scales from about 480 to 535 tokens before it plateaus.
-
----
+- **Memory that arrives.** Save a finding once with `vectr_remember`. It comes back verbatim, in this session, after compaction, or next week.
+- **Search that returns whole functions.** Describe a behaviour and get complete, ranked code back. AST-aware chunks, a symbol and call graph, and hybrid semantic plus BM25 ranking.
+- **An import path.** `vectr memory import` reads the `CLAUDE.md`, `AGENTS.md`, `MEMORY.md` or `.cursorrules` you already have.
+- **Memory only, if you prefer.** `vectr start --memory-only` skips the code index.
 
 ## Quick start
 
-**Local (recommended)**
+1. **Install** with `uv tool install vectr` or `pipx install vectr`. Both put `vectr` on your PATH, which matters: the delivery hooks run the `vectr` command, so an install inside a virtual environment only delivers when your editor was started from that environment.
+2. **Start** with `vectr start` in your project. It writes your editor's MCP config and indexes in the background. `vectr status` shows progress.
+3. **Turn on delivery** with `vectr init --hooks`. Without it, notes are stored but only come back when the agent asks.
+4. **Restart your editor once.**
 
-```bash
-python3.14 -m venv ~/.vectr-env
-source ~/.vectr-env/bin/activate   # Windows: ~/.vectr-env/Scripts/activate
-pip install vectr
-cd /path/to/your/project
-vectr start
-```
+Requires Python 3.11 or newer. The first run downloads the local models once: about 900 MB (embedding model 300 MB, reranker 600 MB), or about 300 MB with `--memory-only`.
 
-**Requires Python 3.14+.** To install:
-- macOS: `brew install python@3.14`
-- Ubuntu/Debian: `sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt install python3.14 python3.14-venv`
-- Windows: [python.org/downloads](https://www.python.org/downloads/)
-
-`vectr start` returns immediately. Indexing runs in the background, so run `vectr status` to check progress. On first run the embedding model downloads once (about 290 MB). Restart your AI code editor once to pick up the new MCP config.
-
-**Docker (CI and servers)**
-
-```bash
-git clone https://github.com/swapnanil/vectr
-cd vectr
-docker-compose up api
-```
-
-Exposes port 8765. Docker does not auto-write IDE config files, so use the local install for IDE integration.
-
----
-
-## Connect to your AI code editor
+### Editor support
 
 `vectr start` writes the MCP config for your editor automatically. Restart your editor once.
 
@@ -203,7 +117,7 @@ On its first run in the workspace, Codex shows a one-time interactive prompt to 
 
 </details>
 
-### Stdio transport
+#### Stdio transport
 
 The editors above connect over HTTP (`vectr start` plus `POST /mcp`). For MCP clients and hosting platforms that spawn the server as a subprocess and speak MCP over its stdin and stdout instead of opening an HTTP connection, run:
 
@@ -212,6 +126,95 @@ vectr mcp-stdio [WORKSPACE]
 ```
 
 No port, no daemon: a single foreground process framed as newline-delimited JSON-RPC 2.0 (one JSON object per line on each of stdin and stdout, no `Content-Length` headers). `initialize` and `tools/list` answer immediately, while the embedding model load and initial indexing happen on a background thread. A `tools/call` made before that finishes gets a graceful "still starting up" response instead of hanging. Stdout carries protocol JSON only, and all logging goes to stderr. The process exits cleanly on stdin EOF. `--memory-only` and `--search-only` behave the same as on `vectr start`.
+
+**Docker (CI and servers)**
+
+```bash
+git clone https://github.com/swapnanil/vectr
+cd vectr
+docker-compose up api
+```
+
+Exposes port 8765. Docker does not write editor config files, so use the local install for editor integration.
+
+---
+
+## How Vectr differs from a typical memory layer
+
+The left column describes the design these tools tend to share, not any one product. Check the one you are considering.
+
+| | A typical memory layer | Vectr |
+|---|---|---|
+| **How memory reaches the model** | The agent or developer calls an explicit store-and-retrieve API, `add()` and `search()` or the equivalent. Memory arrives only when something decides to ask for it. | Every note carries trigger conditions over `{path, symbol, semantic, event, temporal}`. On editors with session hooks the harness evaluates them deterministically and injects the match. The agent never has to remember to ask. |
+| **Domain** | Generic conversational memory, aimed broadly at assistants and applications rather than at source code. Notes are strings about a user or a session. | Code native. A symbol graph, AST chunking, semantic code search, and working memory fused in one daemon, so a note can be anchored to a real symbol or path rather than a string. |
+| **Inference** | Commonly runs note extraction through an LLM and embeds through a provider API, so an API key and a provider account are part of the setup. | Zero internal LLM calls, by design. A local embedding model, no provider account, no API key. |
+| **Deployment** | Usually a library or a self-hosted server, frequently with a managed cloud tier alongside it. | One local daemon bound to `127.0.0.1`, one per workspace. Team mode is available and opt in. |
+
+---
+
+## When not to use it
+
+Vectr costs more than grep for a single pointed lookup on a small repo you already know: a median of **60% more tokens** across 5 single-fact tasks, and it is slower. It pays off on large or unfamiliar codebases, work you resume, and long sessions.
+
+**Stale notes after codebase churn.** Notes store file paths at write time. After a large refactor, `vectr_recall` flags changed referenced files with `[STALE]`. Re-verify before acting, delete the stale note with `vectr_forget(note_id=N)`, or clear everything with `vectr_forget(all=true)`.
+
+**Over-retrieval on a well-known API.** If the model already knows a framework deeply from training, vectr's research overhead may exceed the savings. The [benchmark](#benchmarks) shows exactly that on `debug_descriptor_priority`, a task where training knowledge alone was enough to navigate.
+
+**Stale architectural overview.** A passport saved by `vectr_map_save` describes the architecture at index time. After renamed modules or restructured entry points it can be confidently wrong, so `vectr_map` surfaces a staleness warning and you should re-run `vectr_map_save`.
+
+**Broad recall costs tokens.** `vectr_recall()` with no query returns everything. Pass a targeted query, and check `vectr_status()` first if you are unsure whether recall is warranted at all.
+
+---
+
+## Benchmarks
+
+A six-task sprint on a large C codebase (CPython). One research session stores findings, then six isolated sessions each start cold and recall them. Implementation sessions only, one run per task:
+
+| Metric | Vanilla | Vectr | Delta |
+|---|---|---|---|
+| Wall time | 17.6 min | 13.5 min | **-24%** |
+| Turns | 123 | 94 | **-24%** |
+| Read + Bash calls | 102 | 62 | **-39%** |
+
+Per-session cost results did not hold across a model change and are being re-measured.
+
+The research session costs more with Vectr, because writing notes produces output tokens. You pay that once and reuse the notes on each later task.
+
+<details>
+<summary><b>Per-task results</b> (Read and Bash calls before the first write)</summary>
+
+| Task | Vanilla | Vectr | Delta |
+|---|---|---|---|
+| `debug_gc_finalizer` | 16 | 6 | -62% |
+| `feature_dict_pop_last` | 13 | 3 | -77% |
+| `cross_session_set_cartesian` | 23 | 9 | -61% |
+| `debug_descriptor_priority` | 6 | 6 | 0% |
+| `cross_session_bytes_find_all` | 13 | 2 | -85% |
+| `cross_session_list_rotate` | 21 | 16 | -24% |
+
+The 0% row is a task the model could already navigate from training knowledge.
+
+</details>
+
+<details>
+<summary><b>What each call costs in tokens</b></summary>
+
+Recalling 3 stored notes costs 360 tokens in one call. Re-deriving the same facts with grep plus Read costs about 2,060 tokens across six calls, on a 182-file Python repo. That is about 5.7x fewer tokens (chars/4 tokenization).
+
+| Tool | Median tokens | Range |
+|---|---:|---|
+| `vectr_search` | ~2,320 | 1,437 to 3,091 (n=8) |
+| `vectr_locate` | ~192 | |
+| `vectr_trace` | ~720 | |
+| `vectr_recall` (index tier) | ~180 | |
+
+Latency, measured 2026-09-06 on this repo (611 indexed files): `vectr_search` took a median 2.4 seconds (1.8 to 3.1, n=8), `vectr_recall` 20 ms (n=30), and grep over the same files 112 ms (n=3).
+
+Banners on tool responses cost tokens too: about 27 for the re-fetch footer, 89 for a light nudge, and 480 to 535 for the escalated reminder, which fires only after the chunk and token thresholds are both crossed without a save.
+
+</details>
+
+Harnesses and raw results: [`benchmarks/`](https://github.com/swapnanil/vectr/tree/main/benchmarks).
 
 ---
 
@@ -229,7 +232,10 @@ No port, no daemon: a single foreground process framed as newline-delimited JSON
 
 ## 23 MCP tools
 
-`vectr start` writes a guidance file into your workspace with this table, so your AI code editor knows which tool to reach for without being prompted.
+`vectr start` writes a guidance file into your workspace, so your agent knows which tool to reach for. The ones you will see most: `vectr_search`, `vectr_locate`, `vectr_trace`, `vectr_remember` and `vectr_recall`.
+
+<details>
+<summary><b>All 23 tools, and how triggers work</b></summary>
 
 **Search tools**, which retrieve code from the index:
 
@@ -261,7 +267,7 @@ No port, no daemon: a single foreground process framed as newline-delimited JSON
 | An auto-captured note has been reviewed and still holds | `vectr_promote(note_id=N)`, raising its trust class one step from `auto` to `agent`. Promotion to `human` is reserved for user-side surfaces, never the agent's call |
 | Automatically captured failure-to-success moments are waiting | `vectr_distill()`, which renders pending arcs (a command failed, then passed after an edit) for review. Persist a lesson with `vectr_remember(..., distilled_from=[arc_id])` or dismiss with `vectr_distill(dismiss=[...], reason)` |
 | A stored note turned out to be wrong | `vectr_revoke(note_id=N, reason)`, which keeps the note visible as a deterrent ("previously believed ..., revoked ...") instead of deleting it, so the mistake is not silently re-derived. `vectr_remember(contradicts=N)` corrects and revokes in one step |
-| A note is simply out of date, not wrong | `vectr_supersede(note_id=N, successor_note_id=M)`, which retires it in favour of a newer note without revoke's "proven wrong" framing. The audit trail records post-hoc retirement distinctly from write-time supersession, and `vectr_reinstate` reverses it |
+| A note is simply out of date, not wrong | `vectr_supersede(note_id=N, superseded_by=M)`, which retires it in favour of a newer note without revoke's "proven wrong" framing. The audit trail records post-hoc retirement distinctly from write-time supersession, and `vectr_reinstate` reverses it |
 | A revoked note was right after all | `vectr_reinstate(note_id=N)`, restoring the original content |
 
 ### Triggers: the delivery layer
@@ -281,9 +287,10 @@ Conditions AND within one entry and OR across entries. Every fire carries a one-
 
 Workspace-scoped notes double as a shared bus for multi-agent workflows. An orchestrator and its subagents all read and write the same note store, so a subagent can call `vectr_remember(..., agent="coder-2")` with its findings before finishing, and the orchestrator recalls them instead of re-reading the subagent's full transcript. The `agent` parameter is never inferred. It is explicit attribution, and it shows up as a tag in `vectr_recall` index output.
 
----
+</details>
 
-## CLI reference
+<details>
+<summary><b>CLI reference and importing existing memory</b></summary>
 
 ```bash
 vectr start                           # index + start daemon for current dir
@@ -335,9 +342,10 @@ vectr memory import --dry-run
 
 **Provenance.** Imported notes carry a source-file tag (`imported` and `src:FILENAME`, where FILENAME is the basename of the source file), so a recall that lists a note carrying `imported` is telling the user "this came from a file, not from this session's observations." The note's `provenance` defaults to `auto`, the class machine-captured facts with no reviewing judgment already carry, since a hand-written `MEMORY.md` is structurally indistinguishable from a generator's output to a parser. The exception is narrow and structural, not semantic: a note whose body contains imperative-rule markers (the closed keyword set `MUST`, `MUST NOT`, `NEVER`, `ALWAYS`, `DO NOT`, `DON'T`, `REQUIRED`, `FORBIDDEN`) is classified as `kind="directive"` and upgraded to `provenance="agent"`. The reason is the `auto + directive` write-time guard in `remember()`: an unreviewed standing rule is a contradiction in terms, and an imported rule is exactly that pair. Promoting to `agent` is the smallest possible deviation from `auto`, exactly enough to satisfy the guard, and the user promotes further with `vectr_promote` after review.
 
----
+</details>
 
-## Excluding paths
+<details>
+<summary><b>Excluding paths</b></summary>
 
 Create `.vectrignore` in your project root (same syntax as `.gitignore`):
 
@@ -360,9 +368,10 @@ Exclusions apply to both the initial index walk **and** the live file watcher, s
 vectr index --path . --force      # ignore the incremental cache, re-embed everything
 ```
 
----
+</details>
 
-## Supported languages
+<details>
+<summary><b>Supported languages</b></summary>
 
 | Language | Chunking | Symbol graph |
 |---|---|---|
@@ -379,16 +388,7 @@ vectr index --path . --force      # ignore the incremental cache, re-embed every
 
 HTTP routes (Flask and FastAPI decorators, Express `app.get()`, Spring `@GetMapping`) are extracted as symbols and searchable via `vectr_locate("GET /api/users")`.
 
----
-
-## Cost
-
-| | Cost |
-|---|---|
-| Embedding model | $0.00, a one-time download of about 290 MB, cached at `~/.cache/vectr/` |
-| Re-index (10k files, first run) | About 10 min on CPU, under 5 sec on subsequent runs (mtime cache) |
-| Incremental re-index per changed file | About 0.5 sec |
-| vectr_search / vectr_recall | $0.00, local inference only |
+</details>
 
 ---
 
@@ -408,7 +408,8 @@ Everything below is **opt in**. Enabling nothing changes nothing.
 
 ---
 
-## Proactive context (experimental, localhost only)
+<details>
+<summary><b>Proactive context proxy (experimental, localhost only)</b></summary>
 
 Pull-based recall means the agent has to ask. **Proactive context** extends deterministic delivery to hosts without session hooks, by sitting on the wire instead. It is **experimental** and **localhost only**. Since 1.6.0 proactive delivery is **on by default** on local instances (`proactive.enabled`; turn off with `VECTR_PROACTIVE=0`). The wire channel below is governed by launch consent instead of that switch: starting the proxy and pointing your agent at it is the opt-in, and stopping it or unsetting the base URL is the opt-out.
 
@@ -429,23 +430,15 @@ What it does and does not do, plainly:
 
 **Org-wide caching (team mode).** With a central shared instance, vectr can cache its own expensive artifacts, namely semantic search and recall results, keyed by exact identity and the current index state, so a re-index or note change invalidates them automatically and every connected developer benefits. It is off by default (`proactive.cache`), and `vectr status` reports its hit rate and estimated tokens saved so the value is measured rather than asserted. Vectr does **not** cache LLM responses across similar requests, only byte-identical ones, locally, and opt in, because a wrong cache hit would silently corrupt a conversation.
 
----
-
-## When vectr can hurt
-
-**Stale notes after codebase churn.** Notes store file paths at write time. After a large refactor, `vectr_recall` flags changed referenced files with `[STALE]`. Re-verify before acting, delete the stale note with `vectr_forget(note_id=N)`, or clear everything with `vectr_forget(all=true)`.
-
-**Over-retrieval on a well-known API.** If the model already knows a framework deeply from training, vectr's research overhead may exceed the savings. The benchmark above shows exactly that on `debug_descriptor_priority`, a task where training knowledge alone was enough to navigate.
-
-**Stale architectural overview.** A passport saved by `vectr_map_save` describes the architecture at index time. After renamed modules or restructured entry points it can be confidently wrong, so `vectr_map` surfaces a staleness warning and you should re-run `vectr_map_save`.
-
-**Broad recall costs tokens.** `vectr_recall()` with no query returns everything. Pass a targeted query, and check `vectr_status()` first if you are unsure whether recall is warranted at all.
+</details>
 
 ---
 
-## Built with
+## Contributing
 
-Python 3.14 · FastAPI · sentence-transformers · tree-sitter · ChromaDB · BM25 · Docker
+Bug reports and small fixes are welcome. Run the suite with `pip install -e ".[dev,encryption]" && pytest tests/`, and see [open issues](https://github.com/swapnanil/vectr/issues) for a place to start.
+
+If Vectr saves you a re-explanation, a star helps other people find it.
 
 ## Author
 

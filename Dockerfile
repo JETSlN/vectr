@@ -18,8 +18,9 @@ USER appuser
 # Pre-bake the embedder + reranker at build time so the server starts
 # offline in seconds. Without this, the first boot downloads both models
 # and a hosted health check times out before the server accepts requests.
-RUN python -c "from pathlib import Path; from sentence_transformers import SentenceTransformer; SentenceTransformer('ibm-granite/granite-embedding-english-r2', cache_folder=str(Path.home()/'.cache'/'vectr'/'models'), trust_remote_code=True, device='cpu')" \
- && python -c "from pathlib import Path; from sentence_transformers import CrossEncoder; CrossEncoder('BAAI/bge-reranker-base', cache_folder=str(Path.home()/'.cache'/'vectr'/'models'))"
+# The names come from the installed config, so the image cannot bake a model
+# the server no longer uses.
+RUN python -c "from pathlib import Path; from sentence_transformers import CrossEncoder, SentenceTransformer; from agent.config import EMBEDDING_DEFAULT_MODEL, RERANK_MODEL; cache = str(Path.home() / '.cache' / 'vectr' / 'models'); SentenceTransformer(EMBEDDING_DEFAULT_MODEL, cache_folder=cache, trust_remote_code=True, device='cpu'); CrossEncoder(RERANK_MODEL, cache_folder=cache)"
 
 ENV VECTR_WORKSPACE=/app
 ENV VECTR_PORT=8765

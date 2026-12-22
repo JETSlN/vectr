@@ -23,6 +23,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
+# What README.md says today. A measurement that disagrees is reported with
+# ok=False, so an outdated figure fails here instead of printing next to it.
+CLAIMED_TOOLS = 23
+CLAIMED_DOWNLOAD_MB = 900
+DOWNLOAD_TOLERANCE_MB = 15
+
 
 def _fail(claim_id: str, why: str) -> dict:
     """A measurement that could not run is NOT a passing measurement.
@@ -47,8 +53,8 @@ def measure_tool_count() -> dict:
     return {
         "id": "C01",
         "measured": len(names),
-        "claimed": 22,
-        "ok": True,
+        "claimed": CLAIMED_TOOLS,
+        "ok": len(names) == CLAIMED_TOOLS,
         "names": names,
         "source": str(schema.relative_to(REPO)),
     }
@@ -101,9 +107,9 @@ def _configured(key_path: list[str]) -> str | None:
 def measure_model_size() -> dict:
     """C02: what a fresh install downloads.
 
-    The README claims "about 290 MB", which is the EMBEDDER alone. vectr now
-    ships a cross-encoder reranker by default too, and that is a second
-    download on first run, so the user-facing number is the sum.
+    The embedding model and the default reranker are both fetched on first run,
+    so the user-facing number is the sum. Decimal megabytes, as download tools
+    report them.
     """
     cache = Path.home() / ".cache" / "vectr" / "models"
     if not cache.is_dir():
@@ -127,18 +133,17 @@ def measure_model_size() -> dict:
         return _fail("C02", "not in the local cache, so its download size "
                             f"cannot be measured here: {', '.join(missing)}")
 
-    mb = lambda b: round(b / (1024 * 1024), 1)
+    mb = lambda b: round(b / 1_000_000, 1)
+    total = mb(e_bytes + r_bytes)
     return {
         "id": "C02",
-        "measured_mb": mb(e_bytes + r_bytes),
-        "claimed_mb": 290,
-        "ok": True,
+        "measured_mb": total,
+        "claimed_mb": CLAIMED_DOWNLOAD_MB,
+        "ok": abs(total - CLAIMED_DOWNLOAD_MB) <= DOWNLOAD_TOLERANCE_MB,
         "breakdown": [
             {"role": "embedding", "model": embed, "mb": mb(e_bytes)},
             {"role": "reranker", "model": rerank, "mb": mb(r_bytes)},
         ],
-        "note": ("the claimed 290 MB matches the EMBEDDER alone; a fresh "
-                 "install also pulls the default reranker"),
         "method": "resolved files under snapshots/, symlinks followed",
     }
 
@@ -155,24 +160,22 @@ def main(argv: list[str] | None = None) -> int:
         print("README static claims", file=sys.stderr)
         print("=" * 64, file=sys.stderr)
         for r in results:
-            if not r.get("ok"):
+            if "why" in r:
                 print(f"  {r['id']}  UNMEASURED  {r['why']}", file=sys.stderr)
                 continue
             if r["id"] == "C01":
-                verdict = "MATCHES" if r["measured"] == r["claimed"] else "STALE"
+                verdict = "MATCHES" if r["ok"] else "STALE"
                 print(f"  C01  MCP tools        claimed {r['claimed']}  "
                       f"measured {r['measured']}  {verdict}", file=sys.stderr)
                 if verdict == "STALE":
                     print(f"       names: {', '.join(r['names'])}", file=sys.stderr)
             elif r["id"] == "C02":
-                delta = r["measured_mb"] - r["claimed_mb"]
-                verdict = "MATCHES" if abs(delta) <= 15 else "STALE"
+                verdict = "MATCHES" if r["ok"] else "STALE"
                 print(f"  C02  first download   claimed {r['claimed_mb']} MB  "
                       f"measured {r['measured_mb']} MB  {verdict}", file=sys.stderr)
                 for b in r["breakdown"]:
                     print(f"       {b['role']:<10} {b['mb']:>7} MB  {b['model']}",
                           file=sys.stderr)
-                print(f"       note: {r['note']}", file=sys.stderr)
         print("=" * 64, file=sys.stderr)
 
     json.dump({"results": results}, sys.stdout, indent=2)

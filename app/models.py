@@ -544,6 +544,14 @@ class RememberResponse(BaseModel):
     note_id: int
     message: str
     processing_ms: int
+    budget_warning: str | None = Field(
+        default=None,
+        description=(
+            "Present only when this write was a directive and the active "
+            "directives together no longer fit one session-start delivery. "
+            "The note is stored either way."
+        ),
+    )
     distilled: ArcResolveResult | None = Field(
         default=None,
         description="Present only when `distilled_from` was passed — the arc ids resolved into this note vs. any that were unknown/already-resolved.",
@@ -644,6 +652,18 @@ class RecallRequest(BaseModel):
             "(the default), boot mode implies ['session-start'] and every "
             "other mode fires nothing extra beyond its own query/file_path "
             "match."
+        ),
+    )
+    max_chars: int | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "Most characters (UTF-16 code units) the caller can deliver; only "
+            "used with boot=true. Set by `vectr hook`, whose client drops an "
+            "oversized hook output. The rendered text stays within the smaller "
+            "of this and hooks.session_start_max_chars, and ends with a count "
+            "of the notes left out. Absent on a boot request that also has no "
+            "hook_event, the text is bounded in tokens only."
         ),
     )
 

@@ -46,6 +46,7 @@ from agent.config import (
     HOOKS_LOG_INJECTIONS,
     HOOKS_LOG_CHARS_PER_TOKEN,
     HOOKS_MIN_SIMILARITY,
+    HOOKS_SESSION_START_MAX_CHARS,
     MEMORY_HYGIENE_STALE_TASK_WARN_AGE_DAYS,
     MEMORY_HYGIENE_STALE_TASK_WARN_COUNT,
     MEMORY_WRITE_RELATED_ENABLED,
@@ -223,6 +224,7 @@ class RememberOutcome:
     related: list[RelatedNote]
     revoked_related: list[RevokedRelatedNote]
     proxy_anchor_suggestions: list[str]
+    budget_warning: str | None = None
 
 
 class VectrService:
@@ -1935,6 +1937,25 @@ class VectrService:
             related=related,
             revoked_related=revoked_related,
             proxy_anchor_suggestions=proxy_anchor_suggestions,
+            budget_warning=self._directive_budget_warning() if kind == "directive" else None,
+        )
+
+    def _directive_budget_warning(self) -> str | None:
+        """One line for the writer when the stored directives no longer all fit
+        a session-start delivery, else None. The moment a rule is added is the
+        only moment someone is looking who can shorten or retire one. Never
+        raises: the write has already succeeded."""
+        try:
+            size = self._context_store.directive_boot_chars(self._workspace_root)
+        except Exception:
+            logger.debug("directive budget check failed", exc_info=True)
+            return None
+        if size <= HOOKS_SESSION_START_MAX_CHARS:
+            return None
+        return (
+            f"Directives now render to {size} characters; the session-start budget is "
+            f"{HOOKS_SESSION_START_MAX_CHARS}. Older and lower-priority directives will arrive "
+            "as titles or behind a pointer to vectr_recall(boot=true)."
         )
 
     def _current_task_note(self):
@@ -2376,6 +2397,7 @@ class VectrService:
         hook_event: str | None = None,
         session_id: str | None = None,
         events: list[str] | None = None,
+        max_chars: int | None = None,
     ) -> str:
         """`surface` selects the expand-hint phrasing rendered by
         `format_notes_for_llm` — 'mcp' (default: the MCP dispatch path, and
@@ -2419,6 +2441,15 @@ class VectrService:
         hook-call level (one PreToolUse event is either a file tool or a
         Bash tool); threaded into `_recall_impl()`'s own `command` branch.
 
+        `max_chars`: the most characters (UTF-16 code units) the caller can
+        deliver, honoured only with `boot=True`. A boot request carrying
+        `hook_event` or `max_chars` goes through a hook, whose client drops an
+        oversized output, so its text is bounded by
+        `hooks.session_start_max_chars` and by `max_chars` when that is
+        smaller. A boot request with neither (a direct
+        `vectr_recall(boot=true)` or `vectr recall --boot`) stays bounded in
+        tokens only and returns the full set.
+
         Serving-policy hardening (wave 3, §5.3/§5.5): a `hook_event`==
         "UserPromptSubmit" call resets this session's per-turn injection
         ledger (`reset_turn_ledger`) and advances its semantic-cooldown
@@ -2449,10 +2480,19 @@ class VectrService:
             boot=boot, min_similarity=min_similarity, file_path=file_path, command=command,
             max_age_days=max_age_days, sort_by=sort_by, detail=detail,
             note_id=note_id, surface=surface, session_id=session_id, events=events,
+            char_budget=self._boot_char_budget(hook_event, max_chars) if boot else None,
         )
         if hook_event is not None:
             self._record_hook_injection(hook_event, notes)
         return notes
+
+    @staticmethod
+    def _boot_char_budget(hook_event: str | None, max_chars: int | None) -> int | None:
+        """Character budget for a boot delivery, or None when the request did
+        not come through a hook and is bounded in tokens only."""
+        if max_chars is not None:
+            return min(max_chars, HOOKS_SESSION_START_MAX_CHARS)
+        return HOOKS_SESSION_START_MAX_CHARS if hook_event is not None else None
 
     def _recall_impl(
         self,
@@ -2472,6 +2512,7 @@ class VectrService:
         surface: str = "mcp",
         session_id: str | None = None,
         events: list[str] | None = None,
+        char_budget: int | None = None,
     ) -> str:
         self._require_memory_layer()
         # Single-note expand: note_id overrides everything else (UPG-RECALL-HIERARCHY).
@@ -2499,6 +2540,15 @@ class VectrService:
         if boot:
             events_to_fire = events if events else ["session-start"]
             ledger = self._ledger_for(session_id)
+            # A character-bounded delivery needs the nudges before packing:
+            # they rank below every note and ahead of the overflow pointer, so
+            # only fire_and_format() can place them.
+            nudge_lines: list[str] = []
+            if char_budget is not None:
+                nudge_lines = [
+                    line for line in (self._stale_task_nudge_line(), self._arc_distill_nudge_line())
+                    if line
+                ]
             # `spend_turn_budget` deliberately omitted (defaults False):
             # session-start bulk keeps its existing separate per-SESSION
             # cap (`ledger`) rather than the smaller ordinary-turn
@@ -2512,7 +2562,11 @@ class VectrService:
                 ledger=ledger,
                 turn_ledger=self._turn_ledger_for(session_id),
                 surface=surface,
+                char_budget=char_budget,
+                trailing_lines=nudge_lines,
             )
+            if char_budget is not None:
+                return fire_text
             # UPG-NUDGE-HOOK-PATH-UNREACHABLE (B9): the stale-task hygiene nudge
             # renders in vectr_status, but the shipped guidance steers agents
             # away from calling status at session start (notes auto-inject

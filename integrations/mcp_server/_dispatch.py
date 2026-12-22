@@ -952,8 +952,11 @@ def handle_tools_call(
                 "resume, re-store it with priority=\"high\" (and supersedes=<this id> when "
                 "it replaces an older checkpoint)."
             )
+        # Only for a directive that pushed the stored set past what one
+        # session-start delivery can carry (see _directive_budget_warning).
+        budget_suffix = f"\n  {outcome.budget_warning}" if outcome.budget_warning else ""
         return {
-            "content": [{"type": "text", "text": f"Stored note #{note_id}{scope_suffix}. Recall with vectr_recall — <50ms, verbatim, any time.{echo}{quote_suffix}{distill_suffix}{related_suffix}{revoked_suffix}{proxy_suffix}{priority_hint}"}],
+            "content": [{"type": "text", "text": f"Stored note #{note_id}{scope_suffix}. Recall with vectr_recall — <50ms, verbatim, any time.{echo}{quote_suffix}{distill_suffix}{related_suffix}{revoked_suffix}{proxy_suffix}{priority_hint}{budget_suffix}"}],
             "isError": False,
         }
 

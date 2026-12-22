@@ -1979,6 +1979,17 @@ hooks:
   # fires on the identical prompts. 0.72 matches the lowest of those thetas.
   min_similarity: 0.72
 
+  # Character budget (UTF-16 code units) for the body the daemon renders for a
+  # session-start or post-compaction hook delivery. The agent client counts
+  # characters, not tokens, and replaces an oversized hook output with a short
+  # preview, so memory_triggers.injection.per_session_token_cap alone cannot
+  # bound it. The hook's own prefix is outside this budget; body plus prefix
+  # must stay within HOOK_CONTEXT_CHAR_LIMIT (agent/hook_limits.py), checked
+  # when config loads. Kept well under that limit because every session pays
+  # for this payload; whatever does not fit is one vectr_recall away and the
+  # delivery says so.
+  session_start_max_chars: 6000
+
   # UPG-COMMIT-MEMORY-HOOK: display cap on the file list a commit-provenance
   # note (the git post-commit hook's own write path, POST /v1/commit-note)
   # shows verbatim — files beyond this count collapse into "+N more" rather

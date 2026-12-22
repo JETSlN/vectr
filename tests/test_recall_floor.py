@@ -655,6 +655,14 @@ class TestPinServiceLayer:
     REST /v1/pin route and the vectr_pin / vectr_remember(pin=...) MCP
     tools."""
 
+    @pytest.fixture(autouse=True)
+    def _dummy_embedder(self, monkeypatch):
+        """Without this the tests load the real embedding model, which the
+        download guard refuses unless an earlier test left one behind."""
+        from agent import indexer as idx_module
+        from tests.conftest import _DummyEmbedProvider
+        monkeypatch.setattr(idx_module, "get_embed_provider", lambda _: _DummyEmbedProvider())
+
     def _service(self, tmp_path):
         from app.service import VectrService
         return VectrService(workspace_root=str(tmp_path), memory_only=True)

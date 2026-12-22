@@ -2888,8 +2888,12 @@ class TestCmdHookSessionStart:
             MockReg.return_value.get.return_value = {"port": 8765}
             m.cmd_hook(argparse.Namespace(hook_event="session-start"))
         # UPG-HOOK-INJECT-OBSERVABILITY: hook_event is the wire that lets the
-        # daemon count this as a SessionStart injection.
-        assert mock_fetch.call_args[0][1] == {"boot": True, "hook_event": "SessionStart"}
+        # daemon count this as a SessionStart injection. max_chars: what is left
+        # of the client's output limit once the hook has added its own line.
+        assert mock_fetch.call_args[0][1] == {
+            "boot": True, "hook_event": "SessionStart",
+            "max_chars": m.HOOK_CONTEXT_CHAR_LIMIT - m.hook_chars(m.hook_prefix()),
+        }
 
     def test_emits_nothing_when_no_notes(self, monkeypatch, capsys):
         """A fresh workspace injects nothing — no empty envelope, just silence."""
@@ -4492,6 +4496,14 @@ class TestCmdStartThreadsCodeWorkspaceFile:
 # ---------------------------------------------------------------------------
 
 class TestMultiRoot:
+    @pytest.fixture(autouse=True)
+    def _dummy_embedder(self, monkeypatch):
+        """Without this the tests load the real embedding model, which the
+        download guard refuses unless an earlier test left one behind."""
+        from agent import indexer as idx_module
+        from tests.conftest import _DummyEmbedProvider
+        monkeypatch.setattr(idx_module, "get_embed_provider", lambda _: _DummyEmbedProvider())
+
     def test_resolve_single_path(self, tmp_path):
         args = argparse.Namespace(workspace=None, paths=[str(tmp_path)], port=8765)
         roots = m._resolve_workspace_roots(args)

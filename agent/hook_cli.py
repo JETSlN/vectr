@@ -70,13 +70,12 @@ import tempfile
 import time
 from pathlib import Path
 
+from agent.hook_limits import HOOK_CONTEXT_CHAR_LIMIT, clamp_hook_text, hook_chars, hook_prefix
 from agent.instance_registry import InstanceRegistry, workspace_hash
-from agent.prompt_templates import load_template
 
-# Mirrors main.py's _HOOK_RECALL_LIMIT / _HOOK_NO_DOUBLE_RECALL_LINE /
-# _HOOK_EVENTS_ANNOUNCE_INJECTION exactly (see tests/test_hook_cli_parity.py).
+# Mirrors main.py's _HOOK_RECALL_LIMIT / _HOOK_EVENTS_ANNOUNCE_INJECTION
+# exactly (see tests/test_hook_cli_parity.py).
 _HOOK_RECALL_LIMIT = 3
-_HOOK_NO_DOUBLE_RECALL_LINE = load_template("hook_no_double_recall.txt")
 _HOOK_EVENTS_ANNOUNCE_INJECTION = ("SessionStart", "UserPromptSubmit")
 
 # Mirrors main.py's `_EPISODE_FOREGROUND_TRUNCATE_CHARS` exactly (adversarial-
@@ -205,11 +204,11 @@ def _emit_hook_context(event_name: str, text: str) -> None:
     if not text.strip():
         return
     if event_name in _HOOK_EVENTS_ANNOUNCE_INJECTION:
-        text = f"{_HOOK_NO_DOUBLE_RECALL_LINE}\n\n{text}"
+        text = hook_prefix() + text
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": event_name,
-            "additionalContext": text,
+            "additionalContext": clamp_hook_text(text),
         }
     }))
 
@@ -255,7 +254,7 @@ def _emit_hook_plain_text(text: str) -> None:
     this is not `_emit_hook_context`)."""
     if not text.strip():
         return
-    print(text)
+    print(clamp_hook_text(text))
 
 
 def _post_snapshot(port: int, label: str) -> bool:
@@ -392,7 +391,10 @@ def run_hook(hook_event: str) -> None:
         session_id = (event.get("session_id") or "").strip() or None
 
         if hook_event == "session-start":
-            payload = {"boot": True, "hook_event": "SessionStart"}
+            payload = {
+                "boot": True, "hook_event": "SessionStart",
+                "max_chars": HOOK_CONTEXT_CHAR_LIMIT - hook_chars(hook_prefix()),
+            }
             if session_id:
                 payload["session_id"] = session_id
             source = (event.get("source") or "").strip()

@@ -13,9 +13,10 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Sequence
 
 from agent.chroma_dispatch import timed_chroma_call
+from agent.hook_limits import hook_chars
 from agent.working_context_store._audit import audit
 from agent.working_context_store._encryption import _build_encryptor, _extract_file_paths, _NoteEncryptor
 from agent.working_context_store._events import NOTE_EVENT_ACTORS, NOTE_EVENT_KINDS, fold as _fold_note_events
@@ -765,6 +766,18 @@ def _scope_label(note: WorkingNote) -> str:
     if note.scope == "branch" and note.branch:
         return f"branch ({note.branch})"
     return note.scope
+
+
+def _fired_header(count: int) -> str:
+    """First line of an injected delivery."""
+    return f"# Triggered Memory ({count} fired)\n"
+
+
+def _overflow_pointer(count: int) -> str:
+    """Last line of a character-bounded delivery that left `count` notes out:
+    how many, and the call that returns them."""
+    subject = "1 more note" if count == 1 else f"{count} more notes"
+    return f"{subject} not shown. Call vectr_recall(boot=true) for the full set."
 
 
 def _format_full_block(
@@ -4748,6 +4761,8 @@ class WorkingContextStore:
         spend_turn_budget: bool = False,
         surface: str = "mcp",
         now: float | None = None,
+        char_budget: int | None = None,
+        trailing_lines: Sequence[str] = (),
     ) -> tuple[str, set[int]]:
         """Live hook-delivery entry point (TRIGGER-ENGINE wave 2a,
         bm2-design-skeleton.md §2/§3/§4): call `fire()` for one or more
@@ -4821,8 +4836,22 @@ class WorkingContextStore:
         only; the turn-ledger CLAIM above still runs for it regardless, so
         a note delivered at boot is still correctly excluded from a
         same-turn PreToolUse/prompt-submit re-delivery, it is just never
-        counted against the smaller per-turn allowance."""
-        from agent.trigger_engine import pack_injection, token_estimate, total_order_key
+        counted against the smaller per-turn allowance.
+
+        `char_budget`, when given, bounds the WHOLE returned text in UTF-16
+        code units, because a hook client limits characters and drops an
+        oversized output instead of truncating it. The bound is applied here,
+        where the ledgers are updated, so a note that is left out stays
+        eligible for a later delivery rather than being recorded as fired.
+        Packing runs in at most two passes: the second, needed only when
+        something was left out, also reserves room for the pointer that says
+        how many notes are missing and how to get them. `trailing_lines` are
+        appended after the notes, in order, each only if it fits and the
+        session still has token budget. With `char_budget=None` both
+        parameters are inert and the return value is unchanged."""
+        from agent.trigger_engine import (
+            INJECTION_SEPARATOR, pack_injection, token_estimate, total_order_key,
+        )
 
         event_list = events if events else ([event] if event is not None else [None])
         if now is None:
@@ -4840,7 +4869,7 @@ class WorkingContextStore:
         if turn_ledger is not None:
             seen = {nid: r for nid, r in seen.items() if turn_ledger.eligible(nid)}
 
-        if not seen:
+        if not seen and char_budget is None:
             return "", set()
 
         notes_by_id: dict[int, WorkingNote] = {}
@@ -4869,8 +4898,17 @@ class WorkingContextStore:
         if spend_turn_budget and turn_ledger is not None:
             turn_budget = turn_ledger.remaining_turn_budget()
             budget = turn_budget if budget is None else min(budget, turn_budget)
-        packed = pack_injection(items, budget=budget)
-        if not packed:
+        if char_budget is None:
+            packed = pack_injection(items, budget=budget)
+        else:
+            reserve = hook_chars(_fired_header(len(items)))
+            packed = pack_injection(
+                items, budget=budget, char_budget=char_budget, reserve_chars=reserve)
+            if len(packed) < len(items):
+                reserve += len(INJECTION_SEPARATOR) + hook_chars(_overflow_pointer(len(items)))
+                packed = pack_injection(
+                    items, budget=budget, char_budget=char_budget, reserve_chars=reserve)
+        if not packed and char_budget is None:
             return "", set()
         # §5.3 fix: record each PACKED note's fire into the session ledger
         # here — the only point in this method that knows which notes
@@ -4892,9 +4930,54 @@ class WorkingContextStore:
             for p in packed:
                 turn_ledger.claim(p.note_id)
 
-        header = f"# Triggered Memory ({len(packed)} fired)\n"
-        text = header + "\n\n".join(p.text for p in packed)
+        text = ""
+        if packed:
+            text = _fired_header(len(packed)) + INJECTION_SEPARATOR.join(p.text for p in packed)
+        if char_budget is not None:
+            left_out = len(items) - len(packed)
+            pointer = _overflow_pointer(left_out) if left_out else ""
+            pointer_cost = len(INJECTION_SEPARATOR) + hook_chars(pointer) if pointer else 0
+            for line in trailing_lines:
+                if ledger is not None and ledger.remaining_budget() <= 0:
+                    break
+                cost = len(INJECTION_SEPARATOR) + hook_chars(line)
+                if hook_chars(text) + cost + pointer_cost <= char_budget:
+                    text = f"{text}{INJECTION_SEPARATOR}{line}" if text else line
+            if pointer:
+                candidate = f"{text}{INJECTION_SEPARATOR}{pointer}" if text else pointer
+                # Always true at or above the configured floor. Only a caller
+                # asking for less than one pointer's worth of text gets none.
+                if hook_chars(candidate) <= char_budget:
+                    text = candidate
         return text, {p.note_id for p in packed}
+
+    def directive_boot_chars(self, workspace: str) -> int:
+        """UTF-16 length the active directives alone render to at session
+        start: each block as `pack_injection()` would size it, plus header and
+        separators, with no shared budget applied. Read-only: fires nothing
+        and records nothing."""
+        from agent.trigger_engine import INJECTION_SEPARATOR, preferred_render
+
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM notes WHERE workspace = ? AND valid_until IS NULL "
+                "AND kind = 'directive'",
+                (workspace,),
+            ).fetchall()
+        notes = self._exclude_expired(workspace, [self._row_to_note(r) for r in rows])
+        if not notes:
+            return 0
+        stale = self.check_staleness(notes, workspace)
+        states = self.note_event_states(workspace, notes)
+        blocks = [
+            preferred_render(
+                n,
+                _format_full_block(n, stale, states, injected=True),
+                _format_index_line(n, stale, note_states=states),
+            )[0]
+            for n in notes
+        ]
+        return hook_chars(_fired_header(len(blocks)) + INJECTION_SEPARATOR.join(blocks))
 
     def get_author_trust(self, workspace: str, author_id: str) -> float:
         """Return the Bayesian trust score for an author in this workspace."""

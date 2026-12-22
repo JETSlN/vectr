@@ -67,6 +67,7 @@ from agent.config import (
     HOOKS_POST_COMMIT_TIMEOUT_S,
     vectr_cache_root,
 )
+from agent.hook_limits import HOOK_CONTEXT_CHAR_LIMIT, clamp_hook_text, hook_chars, hook_prefix
 from agent.instance_registry import (
     InstanceRegistry,
     PortBusyError,
@@ -2414,7 +2415,10 @@ def cmd_remember(args: argparse.Namespace) -> None:
     try:
         resp = httpx.post(f"{_api_base(port)}/v1/remember", json=payload, timeout=30)
         resp.raise_for_status()
-        print(resp.json().get("message", "Stored note."))
+        data = resp.json()
+        print(data.get("message", "Stored note."))
+        if data.get("budget_warning"):
+            print(data["budget_warning"])
     except (httpx.ConnectError, httpx.HTTPStatusError) as exc:
         _handle_daemon_call_error(exc, port)
 
@@ -2853,11 +2857,11 @@ def _emit_hook_context(event_name: str, text: str) -> None:
     if not text.strip():
         return
     if event_name in _HOOK_EVENTS_ANNOUNCE_INJECTION:
-        text = f"{_HOOK_NO_DOUBLE_RECALL_LINE}\n\n{text}"
+        text = hook_prefix() + text
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": event_name,
-            "additionalContext": text,
+            "additionalContext": clamp_hook_text(text),
         }
     }))
 
@@ -2874,7 +2878,7 @@ def _emit_hook_plain_text(text: str) -> None:
     """
     if not text.strip():
         return
-    print(text)
+    print(clamp_hook_text(text))
 
 
 def _resolve_hook_instance(cwd: str) -> dict | None:
@@ -2971,7 +2975,10 @@ def cmd_hook(args: argparse.Namespace) -> None:
             # hook_event (UPG-HOOK-INJECT-OBSERVABILITY) is the wire that makes this
             # firing visible in `vectr status` — without it, the daemon has no way
             # to tell a harness-injected recall apart from a direct one.
-            payload = {"boot": True, "hook_event": "SessionStart"}
+            payload = {
+                "boot": True, "hook_event": "SessionStart",
+                "max_chars": HOOK_CONTEXT_CHAR_LIMIT - hook_chars(hook_prefix()),
+            }
             if session_id:
                 payload["session_id"] = session_id
             source = (event.get("source") or "").strip()

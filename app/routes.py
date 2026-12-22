@@ -452,6 +452,7 @@ async def remember(body: RememberRequest, request: Request) -> RememberResponse:
         related=[RelatedNoteModel(**r) for r in outcome.related],
         revoked_related=[RevokedRelatedNoteModel(**r) for r in outcome.revoked_related],
         proxy_anchor_suggestions=outcome.proxy_anchor_suggestions,
+        budget_warning=outcome.budget_warning,
     )
 
 
@@ -482,6 +483,7 @@ async def recall(body: RecallRequest, request: Request) -> RecallResponse:
         hook_event=body.hook_event,
         session_id=body.session_id,
         events=body.events,
+        max_chars=body.max_chars,
     )
     return RecallResponse(
         notes=notes_text,

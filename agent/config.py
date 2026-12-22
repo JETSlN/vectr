@@ -722,6 +722,8 @@ from typing import Any
 
 import yaml as _yaml
 
+from agent.hook_limits import HOOK_CONTEXT_CHAR_LIMIT, hook_chars, hook_prefix
+
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -1073,6 +1075,27 @@ _hooks_cfg: dict[str, Any] = _cfg["hooks"]
 HOOKS_LOG_INJECTIONS: bool = bool(_hooks_cfg["log_injections"])
 HOOKS_LOG_CHARS_PER_TOKEN: int = int(_hooks_cfg["log_chars_per_token"])
 HOOKS_MIN_SIMILARITY: float = float(_hooks_cfg["min_similarity"])
+
+
+def validate_session_start_max_chars(value: int, prefix_chars: int) -> int:
+    """Return `value` if a session-start body of that size is deliverable.
+
+    The floor keeps room for the header and the overflow pointer; the ceiling
+    keeps body plus the hook's own prefix inside the integration's limit.
+    Raises ValueError otherwise."""
+    if value < 500:
+        raise ValueError(f"hooks.session_start_max_chars must be at least 500, got {value}")
+    if value + prefix_chars > HOOK_CONTEXT_CHAR_LIMIT:
+        raise ValueError(
+            f"hooks.session_start_max_chars ({value}) plus the hook prefix ({prefix_chars}) "
+            f"exceeds the hook limit of {HOOK_CONTEXT_CHAR_LIMIT} characters"
+        )
+    return value
+
+
+HOOKS_SESSION_START_MAX_CHARS: int = validate_session_start_max_chars(
+    int(_hooks_cfg["session_start_max_chars"]), hook_chars(hook_prefix())
+)
 HOOKS_COMMIT_NOTE_MAX_FILES: int = int(_hooks_cfg["commit_note_max_files"])
 HOOKS_COMMIT_NOTE_MAX_SUBJECT_CHARS: int = int(_hooks_cfg["commit_note_max_subject_chars"])
 HOOKS_POST_COMMIT_TIMEOUT_S: float = float(_hooks_cfg["post_commit_timeout_s"])

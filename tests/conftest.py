@@ -976,7 +976,7 @@ def client_real_memory(tmp_path):
     def _recall(query=None, tags=None, priority=None, limit=10, kind=None, boot=False,
                 min_similarity=None, file_path=None, command=None, max_age_days=None, sort_by="relevance",
                 detail="index", note_id=None, surface="mcp", hook_event=None,
-                session_id=None, events=None):
+                session_id=None, events=None, max_chars=None):
         if note_id is not None:
             note = real_store.get_note(ws, note_id)
             if note is None:

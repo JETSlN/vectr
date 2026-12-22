@@ -58,6 +58,7 @@ from agent.config import (
     MEMORY_TRIGGER_PER_TURN_TOKEN_CAP,
     MEMORY_TRIGGER_PRIORITY_RANK,
 )
+from agent.hook_limits import hook_chars
 from agent.working_context_store._types import (
     DEFAULT_SCOPE,
     EVENT_VALUES,
@@ -900,6 +901,10 @@ def _trim_full_text_to_cap(text: str, max_tokens: int) -> tuple[str, int]:
     return trimmed, token_estimate(trimmed)
 
 
+# Blank line between blocks of one injected delivery.
+INJECTION_SEPARATOR = "\n\n"
+
+
 @dataclass
 class PackedItem:
     note_id: int
@@ -907,10 +912,35 @@ class PackedItem:
     tier: str  # "full" | "index"
 
 
+def preferred_render(
+    note: WorkingNote, full_text: str, index_text: str,
+) -> tuple[str, str, int]:
+    """`(text, tier, tokens)` for one note before any shared budget applies:
+    full text for a full-tier kind, trimmed into that kind's own cap, else the
+    index line. Shared by `pack_injection()` and by the write-time check that
+    measures what the stored directives would render to, so the two cannot
+    disagree about a note's size."""
+    if note.kind not in FULL_TEXT_KINDS:
+        return index_text, "index", token_estimate(index_text)
+    tokens = token_estimate(full_text)
+    # Per-kind cap (directive<=400, gotcha<=100, operational<=250) overrides
+    # the flat per-injection cap for kinds that declare one; a kind absent
+    # from the override falls back to the single global cap.
+    cap = MEMORY_TRIGGER_PER_KIND_TOKEN_CAP.get(note.kind, MEMORY_TRIGGER_PER_INJECTION_TOKEN_CAP)
+    if tokens <= cap:
+        return full_text, "full", tokens
+    trimmed_text, trimmed_tokens = _trim_full_text_to_cap(full_text, cap)
+    if trimmed_tokens <= cap:
+        return trimmed_text, "full", trimmed_tokens
+    return index_text, "index", token_estimate(index_text)
+
+
 def pack_injection(
     items: list[tuple[WorkingNote, str, str]],
     *,
     budget: int | None = None,
+    char_budget: int | None = None,
+    reserve_chars: int = 0,
 ) -> list[PackedItem]:
     """Two-tier budget pack: directive/gotcha prefer full text, every other
     kind injects its index-tier one-liner. `items` is
@@ -943,35 +973,35 @@ def pack_injection(
 
     Passing the session ledger's `remaining_budget()` here is what makes the
     per-session cap CUMULATIVE across every `fire()`/`fire_and_format()`
-    call in one session rather than a fresh allowance each call."""
+    call in one session rather than a fresh allowance each call.
+
+    `char_budget`, when given, bounds the packed texts a second way, in UTF-16
+    code units including the blank line between items: a hook client limits
+    characters, and a token estimate cannot stand in for that. `reserve_chars`
+    is held back from it for text the caller adds around the notes. An item
+    must fit both budgets; the full-to-index fallback and the stop at the
+    first eviction are the same for either."""
     ordered = sorted(items, key=lambda triple: total_order_key(triple[0]))
     budget = MEMORY_TRIGGER_PER_SESSION_TOKEN_CAP if budget is None else max(0, budget)
+    chars_left = None if char_budget is None else char_budget - reserve_chars
     packed: list[PackedItem] = []
+
+    def char_cost(text: str) -> int:
+        return hook_chars(text) + (len(INJECTION_SEPARATOR) if packed else 0)
+
+    def fits(text: str, tokens: int) -> bool:
+        return tokens <= budget and (chars_left is None or char_cost(text) <= chars_left)
+
     for note, full_text, index_text in ordered:
-        prefer_full = note.kind in FULL_TEXT_KINDS
-        text, tier = (full_text, "full") if prefer_full else (index_text, "index")
-        tokens = token_estimate(text)
-
-        # Per-kind cap (directive<=400, gotcha<=100, operational<=250)
-        # overrides the flat per-injection cap for kinds that declare one;
-        # a kind absent from the override falls back to the single global
-        # cap.
-        per_injection_cap = MEMORY_TRIGGER_PER_KIND_TOKEN_CAP.get(
-            note.kind, MEMORY_TRIGGER_PER_INJECTION_TOKEN_CAP
-        )
-        if tier == "full" and tokens > per_injection_cap:
-            trimmed_text, trimmed_tokens = _trim_full_text_to_cap(text, per_injection_cap)
-            if trimmed_tokens <= per_injection_cap:
-                text, tokens = trimmed_text, trimmed_tokens
-            else:
-                text, tier, tokens = index_text, "index", token_estimate(index_text)
-
-        if tokens > budget:
+        text, tier, tokens = preferred_render(note, full_text, index_text)
+        if not fits(text, tokens):
             if tier == "full":
                 text, tier, tokens = index_text, "index", token_estimate(index_text)
-            if tokens > budget:
+            if not fits(text, tokens):
                 break  # evicted — stop packing so nothing lower-precedence backfills
 
+        if chars_left is not None:
+            chars_left -= char_cost(text)
         packed.append(PackedItem(note_id=note.note_id, text=text, tier=tier))
         budget -= tokens
     return packed

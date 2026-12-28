@@ -49,6 +49,14 @@ ENTRY_POINTS = ("hook_cli", "main")
 POINTER_RE = re.compile(
     r"^(\d+) more notes? not shown\. Call vectr_recall\(boot=true\) for the full set\.$")
 
+# Notes are seeded ten days before "now", so the rendered creation date moves
+# with the day the suite runs. Everything else must match to the byte.
+CREATED_DATE_RE = re.compile(r"\b20\d\d-\d\d-\d\d\b")
+
+
+def _without_dates(text: str) -> str:
+    return CREATED_DATE_RE.sub("<date>", text)
+
 
 def _pointer_count(text: str) -> int | None:
     match = POINTER_RE.match(text.rsplit("\n", 1)[-1])
@@ -239,7 +247,7 @@ class TestUnchangedDeliveries:
         seed, seed_kwargs, recall_kwargs = SCENARIOS[name]
         svc = make_service(tmp_path / "ws")
         seed(svc, **seed_kwargs)
-        assert svc.recall(**recall_kwargs) == GOLDEN[name]
+        assert _without_dates(svc.recall(**recall_kwargs)) == _without_dates(GOLDEN[name])
 
     def test_the_unbounded_golden_really_is_over_the_budget(self):
         assert hook_chars(GOLDEN["unbounded_large_session"]) > HOOK_CONTEXT_CHAR_LIMIT

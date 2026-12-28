@@ -48,12 +48,19 @@ def _mock_indexer(workspace_root: str = "/workspace"):
 # _DebounceTimer
 # ---------------------------------------------------------------------------
 
+def _wait_until(condition, timeout: float = 5.0) -> None:
+    """Return once `condition()` holds, or after `timeout`. The caller asserts."""
+    deadline = time.monotonic() + timeout
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
 class TestDebounceTimer:
     def test_fires_after_silence(self):
         fired = []
         timer = _DebounceTimer(0.05, lambda key, *a: fired.append(key))
         timer.schedule("file.py", "modify")
-        time.sleep(0.15)
+        _wait_until(lambda: "file.py" in fired)
         assert "file.py" in fired
 
     def test_resets_on_repeat_call(self):
@@ -79,7 +86,7 @@ class TestDebounceTimer:
         timer = _DebounceTimer(0.05, lambda key, *a: fired.append(key))
         timer.schedule("a.py", "modify")
         timer.schedule("b.py", "modify")
-        time.sleep(0.15)
+        _wait_until(lambda: len(fired) == 2)
         assert "a.py" in fired
         assert "b.py" in fired
 
@@ -94,7 +101,7 @@ class TestDebounceTimer:
         received = []
         timer = _DebounceTimer(0.05, lambda key, action: received.append((key, action)))
         timer.schedule("main.py", "create")
-        time.sleep(0.15)
+        _wait_until(lambda: received)
         assert ("main.py", "create") in received
 
 

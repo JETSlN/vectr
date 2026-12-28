@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.12.1 - unreleased
+## 1.12.1 - 2026-12-28
 
 Three fixes to paths that failed while reporting success, and support for
 Python 3.11 to 3.13.
@@ -12,11 +12,12 @@ Python 3.11 to 3.13.
   output with a short preview while the hook itself reports success. On a
   workspace with a large note store the session-start payload was about 32,000
   characters against a 10,000 limit: 39 of 39 substantive deliveries measured
-  on one workspace reached the model as a 2,000-character preview. A hook delivery is now
-  packed into `hooks.session_start_max_chars` (default 6,000 UTF-16 units).
-  Notes that do not fit are left out in priority order and counted in one last
-  line, `N more notes not shown. Call vectr_recall(boot=true) for the full
-  set.`, and stay eligible for later deliveries in the session.
+  on one workspace reached the model as a 2,000-character preview. A hook
+  delivery is now packed into `hooks.session_start_max_chars` (default 6,000
+  UTF-16 units). Notes that do not fit are left out in priority order and
+  counted in one last line, `N more notes not shown. Call
+  vectr_recall(boot=true) for the full set.`, and stay eligible for later
+  deliveries in the session.
 - Per-turn deliveries resume on those workspaces. The oversized payload also
   spent the whole per-session token budget, so later file-anchored and
   prompt-time deliveries had nothing left to spend.
